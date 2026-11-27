@@ -1,7 +1,7 @@
 /* QVet_HCVC: la base y la contraseña permanecen en el servidor privado. */
 const $ = selector => document.querySelector(selector);
 const state = { index: [], byNHC: new Map(), selected: null, patient: null, limit: 80, visitLimit: 80, matches: [], requestId: 0, token: null };
-const API_BASE = '/api';
+const API_BASE = '/qvet_hcvc/api';
 const value = item => String(item ?? '').trim();
 const fold = item => value(item).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
 const escapeHTML = item => value(item).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
