@@ -45,8 +45,10 @@ function updateLimits(){
   const others=assignedTotal()-own;
   const max=Math.max(own,350-others);
   const input=$(id+'s'),range=$(id+'sRange');
-  input.max=String(max);range.max=String(max);
-  input.value=String(own);range.value=String(own);
+  input.max=String(max);
+  range.max=String(max);
+  // No sobrescribir el campo numérico mientras el usuario está escribiendo.
+  range.value=String(own);
  }
 }
 for(const [id,name,color,previous,current,historyNote] of parties){
@@ -58,12 +60,23 @@ for(const [id,name,color,previous,current,historyNote] of parties){
  number.id=id+'s';number.type='number';number.min=0;number.max=350;number.step=1;number.value=0;number.inputMode='numeric';number.className='seat-number';number.setAttribute('aria-label','Escaños pronosticados para '+name);
  range.id=id+'sRange';range.type='range';range.min=0;range.max=350;range.step=1;range.value=0;range.className='seat-range';range.setAttribute('aria-label','Deslizar escaños de '+name);
  number.addEventListener('input',()=>{
-  const n=number.value===''?0:Number(number.value);
+  // Permitir vaciar el campo temporalmente para escribir una cifra de varias cifras.
+  if(number.value===''){
+   seatState[id]=0;
+   range.value='0';
+   updateLimits();
+   draw();
+   return;
+  }
+  const n=Number(number.value);
   if(Number.isFinite(n)){
    const others=assignedTotal()-seatValue(id);
    const max=Math.max(0,350-others);
-   seatState[id]=Math.max(0,Math.min(max,Math.floor(n)));
-   range.value=String(seatState[id]);
+   const value=Math.max(0,Math.min(max,Math.floor(n)));
+   seatState[id]=value;
+   // Solo corregir el texto si supera el máximo permitido; no reescribirlo en cada tecla.
+   if(value!==n) number.value=String(value);
+   range.value=String(value);
    updateLimits();
    draw();
   }
@@ -103,8 +116,9 @@ function draw(){
  for(const v of d){
   const others=assigned-v.s;
   const max=350-others;
-  $(v.id+'s').max=max;
-  $(v.id+'sRange').max=max;
+  $(v.id+'s').max=String(max);
+  $(v.id+'sRange').max=String(max);
+  $(v.id+'sRange').value=String(v.s);
   $(v.id+'Minus').disabled=v.s===0;
   $(v.id+'Plus').disabled=v.s>=max;
   $(v.id+'Range').disabled=max===0&&v.s===0;
