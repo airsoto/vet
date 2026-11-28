@@ -39,7 +39,7 @@ for(const [id,name,color,previous,current,historyNote] of parties){
  range.id=id+'sRange';range.type='range';range.min=0;range.max=350;range.step=1;range.value=0;range.className='seat-range';range.setAttribute('aria-label','Deslizar escaños de '+name);
  const commit=value=>{const total=assignedTotal(),own=Number(number.value)||0,other=total-own,max=Math.max(0,350-other),n=Math.max(0,Math.min(max,Math.round(Number(value)||0)));number.value=n;range.value=n;updateLimits();draw()};
  number.addEventListener('change',()=>commit(number.value));
- number.addEventListener('input',()=>{if(number.value==='')return;let n=Number(number.value);if(Number.isFinite(n)){const others=assignedTotal()-n,max=Math.max(0,350-others);n=Math.max(0,Math.min(max,Math.round(n)));number.value=n;range.value=n;updateLimits();draw()}});
+ number.addEventListener('input',()=>{if(number.value===''){range.value=0;draw();return}let n=Number(number.value);if(Number.isFinite(n)){const others=assignedTotal()-n,max=Math.max(0,350-others);n=Math.max(0,Math.min(max,Math.round(n)));number.value=n;range.value=n;updateLimits();draw()}});
  number.addEventListener('focus',()=>number.dataset.previous=number.value);
  range.addEventListener('input',()=>commit(range.value));
  minus.addEventListener('click',()=>commit((Number(number.value)||0)-1));plus.addEventListener('click',()=>commit((Number(number.value)||0)+1));
@@ -53,10 +53,51 @@ function data(){
  return seats.map((v,i)=>({id:v.id,s:v.s,p:base[i]/100}))
 }
 function draw(){
- const d=data(),s=d.reduce((a,b)=>a+b.s,0),remaining=350-s;$('seats').textContent=s+' / 350';$('assigned').textContent=s;$('remaining').textContent=remaining;$('remaining').style.color=remaining===0?'#08794b':'#17283b';$('progress').style.width=Math.min(100,s/350*100)+'%';$('allocationHint').textContent=remaining===0?'Reparto completo: 350 escaños asignados.':'Quedan '+remaining+' escaños por asignar.';
- for(const [id] of parties){const input=$(id+'s'),range=$(id+'sRange'),own=Number(input.value)||0,max=Math.max(own,350-(s-own));input.max=max;range.max=max;$(id+'Minus').disabled=own===0;$(id+'Plus').disabled=own>=max;range.disabled=max===0&&own===0}
- let colors=[];d.forEach((v,i)=>{for(let j=0;j<Math.min(350,Math.max(0,v.s));j++)colors.push(parties[i][2])});let pts=[];for(let r=0;r<10;r++){let n=26+2*r;for(let j=0;j<n;j++){let a=Math.PI-(j+.5)*Math.PI/n;pts.push({a,x:300+(104+r*19)*Math.cos(a),y:295-(104+r*19)*Math.sin(a)})}}pts.sort((a,b)=>b.a-a.a);
- $('hem').innerHTML=pts.map((v,i)=>'<circle cx="'+v.x+'" cy="'+v.y+'" r="5.5" fill="'+(colors[i]||'#dce2e9')+'"/>').join('')+'<text x="300" y="266" text-anchor="middle" font-size="25" fill="#162b45" font-weight="bold">'+s+'</text><text x="300" y="286" text-anchor="middle" font-size="12" fill="#637184">de 350 escaños</text><text x="300" y="320" text-anchor="middle" font-size="12" fill="#637184">Mayoría absoluta · 176</text>'
+ const d=parties.map(([id],i)=>({id,s:Math.max(0,Math.min(350,Math.round(Number($(id+'s').value)||0))),color:parties[i][2]}));
+ const assigned=d.reduce((sum,v)=>sum+v.s,0);
+ const remaining=Math.max(0,350-assigned);
+
+ // Actualiza todos los contadores desde una única suma de escaños.
+ $('seats').textContent=assigned+' / 350';
+ $('assigned').textContent=assigned;
+ $('remaining').textContent=remaining;
+ $('remaining').style.color=remaining===0?'#08794b':'#17283b';
+ $('progress').style.width=(assigned/350*100)+'%';
+ $('allocationHint').textContent=remaining===0
+   ?'Reparto completo: 350 escaños asignados.'
+   :'Quedan '+remaining+' escaños por asignar.';
+ $('allocationHint').setAttribute('aria-live','polite');
+
+ // Limita cada partido al total de escaños que todavía no están asignados a los demás.
+ for(const v of d){
+  const input=$(v.id+'s'),range=$(v.id+'sRange');
+  const max=Math.max(v.s,350-(assigned-v.s));
+  input.max=max;range.max=max;
+  $(v.id+'Minus').disabled=v.s===0;
+  $(v.id+'Plus').disabled=v.s>=max;
+  range.disabled=max===0&&v.s===0;
+ }
+
+ // Dibuja los 350 asientos en filas. Se colorean de forma consecutiva según
+ // el reparto introducido y los que aún no se han asignado permanecen grises.
+ const pts=[];
+ for(let row=0;row<10;row++){
+  const count=26+2*row;
+  const radius=104+row*19;
+  for(let col=0;col<count;col++){
+   const angle=Math.PI-(col+.5)*Math.PI/count;
+   pts.push({row,col,angle,x:300+radius*Math.cos(angle),y:295-radius*Math.sin(angle)});
+  }
+ }
+ pts.sort((a,b)=>a.row-b.row||a.col-b.col);
+ const seatColors=[];
+ for(const v of d) for(let n=0;n<v.s;n++) seatColors.push(v.color);
+ const circles=pts.map((p,i)=>'<circle cx="'+p.x.toFixed(2)+'" cy="'+p.y.toFixed(2)+'" r="5.5" fill="'+(seatColors[i]||'#dce2e9')+'" stroke="#ffffff" stroke-width="0.7"/>').join('');
+ $('hem').innerHTML=circles+
+  '<text x="300" y="266" text-anchor="middle" font-size="25" fill="#162b45" font-weight="bold">'+assigned+'</text>'+
+  '<text x="300" y="286" text-anchor="middle" font-size="12" fill="#637184">de 350 escaños</text>'+
+  '<text x="300" y="320" text-anchor="middle" font-size="12" fill="#637184">Mayoría absoluta · 176</text>';
+ $('hem').setAttribute('aria-label','Hemiciclo: '+assigned+' escaños asignados y '+remaining+' pendientes');
 }
 draw();
 $('reset').onclick=()=>{for(const [id] of parties){$(id+'s').value=0;$(id+'sRange').value=0}updateLimits();draw()};$('complete').onclick=()=>{const other=$('otros'+'s'),rest=350-assignedTotal(),n=Number(other.value)||0;other.value=n+rest;$('otros'+'sRange').value=other.value;updateLimits();draw()};$('vote').onsubmit=async e=>{e.preventDefault();let values=data();if(values.reduce((a,b)=>a+b.s,0)!==350){$('status').textContent='Debes repartir exactamente los 350 escaños. Quedan '+(350-values.reduce((a,b)=>a+b.s,0))+' por asignar.';return}if(API.includes('TU-DOMINIO')){$('status').textContent='Modo local: configura la API antes de enviar.';return} $('send').disabled=true;try{let res=await fetch(API+'/votes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('name').value.trim(),values,consent:$('consent').checked})});if(!res.ok)throw Error('No se ha guardado (HTTP '+res.status+').');$('status').textContent='Pronóstico guardado correctamente.';$('vote').reset();for(const [id] of parties){$(id+'s').value=0;$(id+'sRange').value=0}updateLimits();draw()}catch(e){$('status').textContent=e.message}finally{$('send').disabled=false}};
