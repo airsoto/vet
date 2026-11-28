@@ -27,32 +27,26 @@ const parties=[
  ['otros','Otros / no adscritos','#8d99a8',0,1]
 ];
 const $=id=>document.getElementById(id);const el=(tag,txt)=>{let x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;return x};
-function seatValue(id){
- const raw=$(id+'s')?.value;
- if(raw===undefined||raw==='') return 0;
- const n=Number(raw);
- return Number.isFinite(n)?Math.max(0,Math.min(350,Math.floor(n))):0;
-}
-function assignedTotal(){
- return parties.reduce((sum,[id])=>sum+seatValue(id),0);
-}
+const seatState=Object.fromEntries(parties.map(([id])=>[id,0]));
+function seatValue(id){return seatState[id]||0}
+function assignedTotal(){return parties.reduce((sum,[id])=>sum+seatValue(id),0)}
 function setPartySeats(id,requested){
- const others=parties.reduce((sum,[partyId])=>sum+(partyId===id?0:seatValue(partyId)),0);
+ const others=parties.reduce((sum,[otherId])=>sum+(otherId===id?0:seatValue(otherId)),0);
  const available=Math.max(0,350-others);
  const parsed=Number(requested);
- const value=Number.isFinite(parsed)?Math.max(0,Math.min(available,Math.round(parsed))):0;
- $(id+'s').value=String(value);
- $(id+'sRange').value=String(value);
- updateLimits();
- draw();
+ seatState[id]=Number.isFinite(parsed)?Math.max(0,Math.min(available,Math.round(parsed))):0;
+ const input=$(id+'s'),range=$(id+'sRange');
+ input.value=String(seatState[id]);range.value=String(seatState[id]);
+ updateLimits();draw();
 }
 function updateLimits(){
  for(const [id] of parties){
   const own=seatValue(id);
-  const others=parties.reduce((sum,[otherId])=>sum+(otherId===id?0:seatValue(otherId)),0);
+  const others=assignedTotal()-own;
   const max=Math.max(own,350-others);
-  $(id+'s').max=max;
-  $(id+'sRange').max=max;
+  const input=$(id+'s'),range=$(id+'sRange');
+  input.max=String(max);range.max=String(max);
+  input.value=String(own);range.value=String(own);
  }
 }
 for(const [id,name,color,previous,current,historyNote] of parties){
@@ -64,14 +58,12 @@ for(const [id,name,color,previous,current,historyNote] of parties){
  number.id=id+'s';number.type='number';number.min=0;number.max=350;number.step=1;number.value=0;number.inputMode='numeric';number.className='seat-number';number.setAttribute('aria-label','Escaños pronosticados para '+name);
  range.id=id+'sRange';range.type='range';range.min=0;range.max=350;range.step=1;range.value=0;range.className='seat-range';range.setAttribute('aria-label','Deslizar escaños de '+name);
  number.addEventListener('input',()=>{
-  if(number.value===''){range.value=0;draw();return}
-  const n=Number(number.value);
+  const n=number.value===''?0:Number(number.value);
   if(Number.isFinite(n)){
-   const others=parties.reduce((sum,[otherId])=>sum+(otherId===id?0:seatValue(otherId)),0);
+   const others=assignedTotal()-seatValue(id);
    const max=Math.max(0,350-others);
-   const value=Math.max(0,Math.min(max,Math.floor(n)));
-   if(value!==n) number.value=String(value);
-   range.value=String(value);
+   seatState[id]=Math.max(0,Math.min(max,Math.floor(n)));
+   range.value=String(seatState[id]);
    updateLimits();
    draw();
   }
@@ -84,10 +76,12 @@ for(const [id,name,color,previous,current,historyNote] of parties){
 }
 
 function data(){
- const seats=parties.map(([id])=>({id,s:Number($(id+'s').value)||0}));
- // Compatibilidad con la API actual: p se calcula proporcionalmente y no se presenta como predicción de voto.
- const raw=seats.map(v=>v.s*10000/350),base=raw.map(Math.floor);let left=10000-base.reduce((a,b)=>a+b,0);
- const order=raw.map((v,i)=>({i,frac:v-base[i]})).sort((a,b)=>b.frac-a.frac);for(let i=0;i<left;i++)base[order[i].i]++;
+ const seats=parties.map(([id])=>({id,s:seatValue(id)}));
+ // Compatibilidad técnica con la API: p se calcula internamente y no se muestra como pronóstico.
+ const raw=seats.map(v=>v.s*10000/350),base=raw.map(Math.floor);
+ let left=10000-base.reduce((a,b)=>a+b,0);
+ const order=raw.map((v,i)=>({i,frac:v-base[i]})).sort((a,b)=>b.frac-a.frac);
+ for(let i=0;i<left;i++)base[order[i].i]++;
  return seats.map((v,i)=>({id:v.id,s:v.s,p:base[i]/100}))
 }
 function draw(){
@@ -140,7 +134,7 @@ function draw(){
  $('hem').setAttribute('aria-label','Hemiciclo: '+assigned+' escaños asignados y '+remaining+' pendientes');
 }
 draw();
-const clearAll=()=>{for(const [id] of parties){$(id+'s').value='0';$(id+'sRange').value='0'}updateLimits();draw()};$('reset').onclick=clearAll;$('clearAll').onclick=clearAll;$('complete').onclick=()=>{const rest=350-assignedTotal();setPartySeats('otros',seatValue('otros')+rest)};$('vote').onsubmit=async e=>{
+const clearAll=()=>{for(const [id] of parties)seatState[id]=0;updateLimits();draw()};$('reset').onclick=clearAll;$('clearAll').onclick=clearAll;$('complete').onclick=()=>{const rest=Math.max(0,350-assignedTotal());setPartySeats('otros',seatValue('otros')+rest)};$('vote').onsubmit=async e=>{
  e.preventDefault();
  const values=data(),total=values.reduce((a,b)=>a+b.s,0),status=$('status');
  status.className='';status.textContent='';
@@ -155,7 +149,7 @@ const clearAll=()=>{for(const [id] of parties){$(id+'s').value='0';$(id+'sRange'
   status.textContent='✓ Tu pronóstico se ha contabilizado correctamente. El servidor ha confirmado la recepción y el registro de tu participación. Gracias por participar.';
   status.setAttribute('role','status');
   $('vote').reset();
-  for(const [id] of parties){$(id+'s').value='0';$(id+'sRange').value='0'}
+  for(const [id] of parties)seatState[id]=0;
   updateLimits();draw();
   status.scrollIntoView({behavior:'smooth',block:'nearest'});
  }catch(e){
