@@ -670,7 +670,7 @@ a{color:var(--orange)}
     <p>La lista se carga desde <strong>./canciones/canciones_pinguino.json</strong>. <span id="catalogInfo">El catálogo se está preparando.</span></p>
     <ol>
       <li>Cada partida selecciona ocho canciones al azar.</li>
-      <li>Cada ronda intenta reproducir automáticamente el primer segundo.</li>
+      <li>Cada ronda intenta reproducir automáticamente un fragmento de un segundo desde un punto aleatorio de la canción.</li>
       <li>El botón <strong>Añadir 1 segundo</strong> amplía el fragmento.</li>
       <li>El premio empieza en 1 punto y baja 0,2 puntos por segundo añadido.</li>
       <li>Al escribir tres letras aparecen canciones coincidentes; usa también ↑, ↓ y Enter.</li>
@@ -808,7 +808,8 @@ a{color:var(--orange)}
       current: null,
       answered: false,
       usedOptions: false,
-      fragmentSeconds: INITIAL_FRAGMENT_SECONDS
+      fragmentSeconds: INITIAL_FRAGMENT_SECONDS,
+      fragmentStart: null
     };
   }
 
@@ -938,19 +939,44 @@ a{color:var(--orange)}
     const requestId = playRequest;
 
     try {
-      E.audio.currentTime = 0;
       setPlaying(true);
+      if (E.audio.readyState < 1) {
+        await new Promise((resolve, reject) => {
+          const audio = E.audio;
+          const cleanup = () => {
+            clearTimeout(timeout);
+            audio.removeEventListener('loadedmetadata', ready);
+            audio.removeEventListener('error', failed);
+            audio.removeEventListener('emptied', failed);
+          };
+          const ready = () => { cleanup(); resolve(); };
+          const failed = () => { cleanup(); reject(new Error('Audio no disponible')); };
+          const timeout = setTimeout(failed, 15000);
+          audio.addEventListener('loadedmetadata', ready);
+          audio.addEventListener('error', failed);
+          audio.addEventListener('emptied', failed);
+        });
+      }
+      if (requestId !== playRequest) return;
+      if (!Number.isFinite(E.audio.duration) || E.audio.duration <= 0) {
+        throw new Error('Duración no disponible');
+      }
+      if (state.fragmentStart === null) {
+        state.fragmentStart = Math.random() * Math.max(0, E.audio.duration - MAX_FRAGMENT_SECONDS);
+      }
+      E.audio.currentTime = state.fragmentStart;
       await E.audio.play();
 
       if (requestId !== playRequest) return;
 
       fragmentTimer = setTimeout(() => {
         E.audio.pause();
-        try { E.audio.currentTime = 0; } catch (_) {}
+        try { E.audio.currentTime = state.fragmentStart; } catch (_) {}
         audioMode = 'idle';
         setPlaying(false);
       }, state.fragmentSeconds * 1000);
     } catch (error) {
+      if (requestId !== playRequest) return;
       audioMode = 'idle';
       setPlaying(false);
       toast('Pulsa “Repetir fragmento” para iniciar el audio. Algunos navegadores bloquean la reproducción automática.');
@@ -1196,7 +1222,10 @@ a{color:var(--orange)}
     updateFragmentInfo();
     preloadUpcomingSong();
 
-    setTimeout(playFragment, 180);
+    const roundRequest = playRequest;
+    setTimeout(() => {
+      if (roundRequest === playRequest) playFragment();
+    }, 180);
   }
 
   function nextSong() {
@@ -1212,6 +1241,7 @@ a{color:var(--orange)}
     state.answered = false;
     state.usedOptions = false;
     state.fragmentSeconds = INITIAL_FRAGMENT_SECONDS;
+    state.fragmentStart = null;
 
     renderRound();
   }
@@ -1586,3 +1616,4 @@ a{color:var(--orange)}
 </script>
 </body>
 </html>
+
