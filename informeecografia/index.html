@@ -1,1 +1,439 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EcoInforme · Ecografía veterinaria</title><link rel="stylesheet" href="styles.css"></head><body><header><div><small>DIAGNÓSTICO POR IMAGEN · VETERINARIA</small><h1>EcoInforme<span> / rápido</span></h1></div><button id="reset" class="ghost">Nuevo informe</button></header><main><section class="editor"><section class="panel"><div class="sectionhead"><span class="num">01</span><h2>Paciente y estudio</h2></div><div class="fields"><label>Nº Historia<input id="nhc"></label><label>Fecha<input id="fecha" type="date"></label><label>Nombre<input id="nombre"></label><label>Raza<input id="raza"></label><label>Especie<div class="toggle" data-group="especie"><button data-value="Perro">Perro</button><button data-value="Gato">Gato</button></div></label><label>Sexo<div class="toggle" data-group="sexo"><button data-value="Macho">Macho</button><button data-value="Hembra">Hembra</button></div></label><label>Edad<input id="edad" placeholder="Ej. 8 años"></label><label>Estado reproductivo<select id="estado"><option value="">Sin especificar</option><option>Entero/a</option><option>Esterilizado/a</option></select></label><label>Estudio solicitado<select id="estudio"><option>Abdomen</option><option>Tórax</option><option>Cutánea</option><option>Tiroides</option><option>Muscular</option><option>Otros</option></select></label><label id="otroWrap" hidden>Otro estudio<input id="otro"></label><label>Ecografista<input id="eco"></label><label>Remitido por<select id="remite"><option value="">Seleccionar</option><option>Medicina General</option><option>Endocrinología</option><option>Traumatología</option><option>Cardiología</option><option>Digestivo / Hepatología</option><option>Enfermedades infecciosas</option><option>Cirugía</option><option>Hospitalización</option><option>Urgencias</option><option>Nefrología / Urología</option><option>Oncología</option><option>Neurología</option><option>Dermatología</option><option>Oftalmología</option><option>Reproducción</option><option>Odontología</option><option>Anestesia</option><option>Medicina interna</option><option>Otros</option></select></label><label>Remitente (detalle)<input id="remiteDetalle"></label></div><label>DATOS CLÍNICOS<textarea id="clinica" rows="3" placeholder="Motivo, antecedentes, resultados analíticos…"></textarea></label></section><section class="panel"><div class="sectionhead"><span class="num">02</span><h2>Exploración</h2><span id="progress" class="muted"></span></div><p class="hint">Selecciona solo las estructuras exploradas. Normalidad y hallazgos son excluyentes; puedes combinar varios hallazgos.</p><div class="toolbar"><input id="search" placeholder="Buscar órgano o hallazgo…"><button id="normalAll" class="ghost">Confirmar normales visibles</button><button id="expand" class="ghost">Expandir todo</button></div><div id="organs"></div><button id="add" class="ghost">+ Añadir estructura libre</button><div id="extras"></div></section><section class="panel"><div class="sectionhead"><span class="num">03</span><h2>Conclusiones y comentarios</h2></div><label>Conclusiones<textarea id="conclusion" rows="4"></textarea></label><label>Recomendaciones / seguimiento<textarea id="recomendaciones" rows="3"></textarea></label><label>Procedimientos realizados<textarea id="procedimientos" rows="2" placeholder="PAF, cistocentesis, biopsia…"></textarea></label></section></section><aside><section class="panel preview"><div class="sectionhead"><span class="num">04</span><h2>Informe final</h2></div><p class="hint">Vista previa en texto plano. Puedes editarla después de generar.</p><div class="actions"><button id="generate" class="primary">Generar informe</button><button id="copy" class="primary">Copiar texto</button><button id="download" class="ghost">Descargar .txt</button></div><textarea id="output" spellcheck="false" aria-label="Informe final"></textarea><p id="status" role="status" class="muted"></p><p class="hint">Procesamiento local · sin envío de datos · no se guardan historias en el navegador.</p></section></aside></main><script src="catalogo.js"></script><script src="app.js"></script></body></html>
+
+<!doctype html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>EcoInforme · Ecografía veterinaria</title>
+
+    <link rel="stylesheet" href="styles.css">
+
+    <script defer src="../goat.js"></script>
+
+    <style>
+        .footer {
+            padding: 30px 20px;
+            margin-top: 40px;
+            text-align: center;
+            border-top: 1px solid rgba(128, 128, 128, 0.25);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .footer a {
+            color: #ff9900;
+            text-decoration: none;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        .footer hr {
+            max-width: 500px;
+            margin: 24px auto;
+            border: 0;
+            border-top: 1px solid rgba(128, 128, 128, 0.3);
+        }
+
+        .footer .coffee-button {
+            display: inline-block;
+            background: #ffdd00;
+            color: #222;
+            padding: 10px 24px;
+            border-radius: 8px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .footer .coffee-button:hover {
+            background: #ffcc00;
+            text-decoration: none;
+        }
+
+        .footer .license {
+            opacity: 0.75;
+            font-size: 12px;
+        }
+
+        .home a {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .home a:hover {
+            color: #ff9900;
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <div>
+            <small>DIAGNÓSTICO POR IMAGEN · VETERINARIA</small>
+
+            <h1>EcoInforme<span> / rápido</span></h1>
+
+            <!-- BLOQUE DESARROLLADO POR + HOME -->
+
+            <div style="margin:10px 0 0 0;">
+
+                <h2 style="margin:0; font-size:clamp(13px,3vw,14px); font-weight:600;">
+                    <span style="color:#ff9900;">
+                        Desarrollado por: Ángel Soto
+                    </span>
+                </h2>
+
+                <p class="home" style="margin:0; font-size:clamp(12px,2.8vw,13px);">
+                    <a href="https://airsoto.github.io/vet/"
+                       target="_blank"
+                       rel="noopener">
+                        🏠 <span>volver a página de inicio</span>
+                    </a>
+                </p>
+
+            </div>
+
+        </div>
+
+        <button id="reset" class="ghost">Nuevo informe</button>
+
+    </header>
+
+    <main>
+
+        <section class="editor">
+
+            <!-- 01. PACIENTE Y ESTUDIO -->
+
+            <section class="panel">
+
+                <div class="sectionhead">
+                    <span class="num">01</span>
+                    <h2>Paciente y estudio</h2>
+                </div>
+
+                <div class="fields">
+
+                    <label>
+                        Nº Historia
+                        <input id="nhc">
+                    </label>
+
+                    <label>
+                        Fecha
+                        <input id="fecha" type="date">
+                    </label>
+
+                    <label>
+                        Nombre
+                        <input id="nombre">
+                    </label>
+
+                    <label>
+                        Raza
+                        <input id="raza">
+                    </label>
+
+                    <label>
+                        Especie
+                        <div class="toggle" data-group="especie">
+                            <button data-value="Perro">Perro</button>
+                            <button data-value="Gato">Gato</button>
+                        </div>
+                    </label>
+
+                    <label>
+                        Sexo
+                        <div class="toggle" data-group="sexo">
+                            <button data-value="Macho">Macho</button>
+                            <button data-value="Hembra">Hembra</button>
+                        </div>
+                    </label>
+
+                    <label>
+                        Edad
+                        <input id="edad" placeholder="Ej. 8 años">
+                    </label>
+
+                    <label>
+                        Estado reproductivo
+
+                        <select id="estado">
+                            <option value="">Sin especificar</option>
+                            <option>Entero/a</option>
+                            <option>Esterilizado/a</option>
+                        </select>
+
+                    </label>
+
+                    <label>
+                        Estudio solicitado
+
+                        <select id="estudio">
+                            <option>Abdomen</option>
+                            <option>Tórax</option>
+                            <option>Cutánea</option>
+                            <option>Tiroides</option>
+                            <option>Muscular</option>
+                            <option>Otros</option>
+                        </select>
+
+                    </label>
+
+                    <label id="otroWrap" hidden>
+                        Otro estudio
+                        <input id="otro">
+                    </label>
+
+                    <label>
+                        Ecografista
+                        <input id="eco">
+                    </label>
+
+                    <label>
+                        Remitido por
+
+                        <select id="remite">
+
+                            <option value="">Seleccionar</option>
+                            <option>Medicina General</option>
+                            <option>Endocrinología</option>
+                            <option>Traumatología</option>
+                            <option>Cardiología</option>
+                            <option>Digestivo / Hepatología</option>
+                            <option>Enfermedades infecciosas</option>
+                            <option>Cirugía</option>
+                            <option>Hospitalización</option>
+                            <option>Urgencias</option>
+                            <option>Nefrología / Urología</option>
+                            <option>Oncología</option>
+                            <option>Neurología</option>
+                            <option>Dermatología</option>
+                            <option>Oftalmología</option>
+                            <option>Reproducción</option>
+                            <option>Odontología</option>
+                            <option>Anestesia</option>
+                            <option>Medicina interna</option>
+                            <option>Otros</option>
+
+                        </select>
+
+                    </label>
+
+                    <label>
+                        Remitente (detalle)
+                        <input id="remiteDetalle">
+                    </label>
+
+                </div>
+
+                <label>
+                    DATOS CLÍNICOS
+
+                    <textarea
+                        id="clinica"
+                        rows="3"
+                        placeholder="Motivo, antecedentes, resultados analíticos…"
+                    ></textarea>
+
+                </label>
+
+            </section>
+
+            <!-- 02. EXPLORACIÓN -->
+
+            <section class="panel">
+
+                <div class="sectionhead">
+                    <span class="num">02</span>
+                    <h2>Exploración</h2>
+                    <span id="progress" class="muted"></span>
+                </div>
+
+                <p class="hint">
+                    Selecciona solo las estructuras exploradas.
+                    Normalidad y hallazgos son excluyentes;
+                    puedes combinar varios hallazgos.
+                </p>
+
+                <div class="toolbar">
+
+                    <input
+                        id="search"
+                        placeholder="Buscar órgano o hallazgo…"
+                    >
+
+                    <button id="normalAll" class="ghost">
+                        Confirmar normales visibles
+                    </button>
+
+                    <button id="expand" class="ghost">
+                        Expandir todo
+                    </button>
+
+                </div>
+
+                <div id="organs"></div>
+
+                <button id="add" class="ghost">
+                    + Añadir estructura libre
+                </button>
+
+                <div id="extras"></div>
+
+            </section>
+
+            <!-- 03. CONCLUSIONES Y COMENTARIOS -->
+
+            <section class="panel">
+
+                <div class="sectionhead">
+                    <span class="num">03</span>
+                    <h2>Conclusiones y comentarios</h2>
+                </div>
+
+                <label>
+                    Conclusiones
+                    <textarea id="conclusion" rows="4"></textarea>
+                </label>
+
+                <label>
+                    Recomendaciones / seguimiento
+
+                    <textarea
+                        id="recomendaciones"
+                        rows="3"
+                    ></textarea>
+
+                </label>
+
+                <label>
+                    Procedimientos realizados
+
+                    <textarea
+                        id="procedimientos"
+                        rows="2"
+                        placeholder="PAF, cistocentesis, biopsia…"
+                    ></textarea>
+
+                </label>
+
+            </section>
+
+        </section>
+
+        <!-- 04. INFORME FINAL -->
+
+        <aside>
+
+            <section class="panel preview">
+
+                <div class="sectionhead">
+                    <span class="num">04</span>
+                    <h2>Informe final</h2>
+                </div>
+
+                <p class="hint">
+                    Vista previa en texto plano.
+                    Puedes editarla después de generar.
+                </p>
+
+                <div class="actions">
+
+                    <button id="generate" class="primary">
+                        Generar informe
+                    </button>
+
+                    <button id="copy" class="primary">
+                        Copiar texto
+                    </button>
+
+                    <button id="download" class="ghost">
+                        Descargar .txt
+                    </button>
+
+                </div>
+
+                <textarea
+                    id="output"
+                    spellcheck="false"
+                    aria-label="Informe final"
+                ></textarea>
+
+                <p id="status" role="status" class="muted"></p>
+
+                <p class="hint">
+                    Procesamiento local · sin envío de datos ·
+                    no se guardan historias en el navegador.
+                </p>
+
+            </section>
+
+        </aside>
+
+    </main>
+
+    <!-- FOOTER -->
+
+    <footer class="footer">
+
+        <p>
+            Creado por: <strong>Ángel Soto DVM PhD</strong>
+            (<a href="mailto:airsoto@gmail.com">airsoto@gmail.com</a>)
+        </p>
+
+        <p style="text-align:center;">
+            <strong>
+                Si te ha gustado este proyecto y quieres invitarme a un café,
+            </strong>
+        </p>
+
+        <p style="text-align:center;">
+            <strong>puedes hacerlo aquí:</strong>
+        </p>
+
+        <h4 style="text-align:center;">
+            <a
+                class="coffee-button"
+                href="https://buymeacoffee.com/airsoto"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                ☕ BUY ME A COFFEE
+            </a>
+        </h4>
+
+        <hr>
+
+        <div class="license">
+
+            <p>
+                <strong>Proyectos con licencia WTFPL</strong>
+                (no aplica para las aplicaciones móviles MnemoVetDDX
+                ni MnemoVetDDX (English Version)).
+            </p>
+
+            <p>
+                DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                Version 2, Copyright (C) 2026 Angel Soto.
+            </p>
+
+        </div>
+
+    </footer>
+
+    <!-- JAVASCRIPT -->
+
+    <script src="catalogo.js"></script>
+    <script src="app.js"></script>
+
+</body>
+
+</html>
