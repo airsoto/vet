@@ -655,8 +655,8 @@ a{color:var(--orange)}
     <p>La lista de canciones se carga desde <strong>canciones/canciones_ronaldos.json</strong>.</p>
     <ol>
       <li>Cada partida selecciona ocho canciones al azar.</li>
-      <li>Cada ronda intenta reproducir automáticamente el primer segundo.</li>
-      <li>El botón <strong>Añadir 1 segundo</strong> amplía el fragmento.</li>
+      <li>Cada ronda intenta reproducir automáticamente un segundo de un punto aleatorio de la canción.</li>
+      <li>El botón <strong>Añadir 1 segundo</strong> amplía el fragmento desde el mismo punto de inicio.</li>
       <li>El premio empieza en 1 punto y baja 0,2 puntos por segundo añadido.</li>
       <li>Al escribir tres letras aparecen canciones coincidentes.</li>
       <li>Si se solicitan tres opciones, un acierto vale 0,5 puntos.</li>
@@ -722,6 +722,8 @@ a{color:var(--orange)}
   let SONGS = [];
   let GAME_LENGTH = 0;
   let fragmentTimer = null;
+  let autoplayTimer = null;
+  let cancelMetadataWait = null;
   let toastTimer = null;
   let playRequest = 0;
   let audioMode = 'idle';
@@ -761,6 +763,7 @@ a{color:var(--orange)}
       current: null,
       answered: false,
       usedOptions: false,
+      fragmentStart: null,
       fragmentSeconds: INITIAL_FRAGMENT_SECONDS
     };
   }
@@ -800,10 +803,10 @@ a{color:var(--orange)}
       `Fragmento actual: ${seconds} ${seconds === 1 ? 'segundo' : 'segundos'} · ` +
       `Premio máximo: ${formatScore(points)} ${points === 1 ? 'punto' : 'puntos'}.`;
 
-    E.extend.disabled = seconds >= MAX_FRAGMENT_SECONDS;
+    E.extend.disabled = state.usedOptions || seconds >= fragmentLimit();
     E.extend.textContent =
-      seconds >= MAX_FRAGMENT_SECONDS
-        ? `Máximo: ${MAX_FRAGMENT_SECONDS} segundos`
+      seconds >= fragmentLimit()
+        ? `Máximo: ${fragmentLimit()} segundos`
         : '＋ Añadir 1 segundo';
   }
 
@@ -825,6 +828,9 @@ a{color:var(--orange)}
 
   function stopAudio(resetTime = true) {
     playRequest++;
+    clearTimeout(autoplayTimer);
+    autoplayTimer = null;
+    if (cancelMetadataWait) cancelMetadataWait();
     clearTimeout(fragmentTimer);
     fragmentTimer = null;
     E.audio.pause();
@@ -837,28 +843,78 @@ a{color:var(--orange)}
     setPlaying(false);
   }
 
+  function fragmentLimit() {
+    const duration = E.audio.duration;
+    return Number.isFinite(duration) && duration > 0
+      ? Math.max(1, Math.min(MAX_FRAGMENT_SECONDS, Math.floor(duration)))
+      : MAX_FRAGMENT_SECONDS;
+  }
+
+  function waitForMetadata() {
+    if (E.audio.readyState >= 1 && Number.isFinite(E.audio.duration) && E.audio.duration > 0) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        E.audio.removeEventListener('loadedmetadata', ready);
+        E.audio.removeEventListener('error', fail);
+        clearTimeout(timeout);
+        cancelMetadataWait = null;
+      };
+      const ready = () => { cleanup(); resolve(); };
+      const fail = () => { cleanup(); reject(new Error('Audio no disponible')); };
+      const timeout = setTimeout(fail, 15000);
+      cancelMetadataWait = fail;
+      E.audio.addEventListener('loadedmetadata', ready);
+      E.audio.addEventListener('error', fail);
+      if (E.audio.error) fail();
+    });
+  }
+
   async function playFragment() {
     const song = currentSong();
     if (!song || state.answered) return;
 
-    stopAudio();
+    stopAudio(false);
     audioMode = 'fragment';
     const requestId = playRequest;
 
     try {
-      E.audio.currentTime = 0;
       setPlaying(true);
-      await E.audio.play();
-
+      await waitForMetadata();
       if (requestId !== playRequest) return;
 
-      fragmentTimer = setTimeout(() => {
-        E.audio.pause();
-        try { E.audio.currentTime = 0; } catch (_) {}
-        audioMode = 'idle';
-        setPlaying(false);
-      }, state.fragmentSeconds * 1000);
+      const duration = E.audio.duration;
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Duración desconocida');
+      // Reservar espacio para ampliar el fragmento hasta el máximo permitido.
+      if (state.fragmentStart === null) {
+        const maxStart = Math.max(0, duration - Math.min(MAX_FRAGMENT_SECONDS, duration));
+        state.fragmentStart = Math.random() * maxStart;
+      }
+      state.fragmentSeconds = Math.min(state.fragmentSeconds, fragmentLimit());
+      updateFragmentInfo();
+      const start = state.fragmentStart;
+      const end = Math.min(duration, start + state.fragmentSeconds);
+      E.audio.currentTime = start;
+      await E.audio.play();
+      if (requestId !== playRequest) return;
+
+      // Medir tiempo real de audio, no tiempo de carga o buffering.
+      const checkEnd = () => {
+        if (requestId !== playRequest) return;
+        if (E.audio.currentTime >= end || E.audio.ended) {
+          E.audio.pause();
+          E.audio.currentTime = start;
+          audioMode = 'idle';
+          fragmentTimer = null;
+          setPlaying(false);
+        } else {
+          fragmentTimer = setTimeout(checkEnd, 15);
+        }
+      };
+      checkEnd();
     } catch (error) {
+      if (requestId !== playRequest) return;
       audioMode = 'idle';
       setPlaying(false);
       toast('Pulsa “Repetir fragmento” para iniciar el audio. Algunos navegadores bloquean la reproducción automática.');
@@ -908,7 +964,7 @@ a{color:var(--orange)}
   }
 
   function extendFragment() {
-    if (state.answered || state.fragmentSeconds >= MAX_FRAGMENT_SECONDS) return;
+    if (state.answered || state.usedOptions || state.fragmentSeconds >= fragmentLimit()) return;
     state.fragmentSeconds++;
     updateFragmentInfo();
     playFragment();
@@ -1065,7 +1121,7 @@ a{color:var(--orange)}
     updateScoreboard();
     updateFragmentInfo();
 
-    setTimeout(playFragment, 180);
+    autoplayTimer = setTimeout(playFragment, 180);
   }
 
   function nextSong() {
@@ -1080,6 +1136,7 @@ a{color:var(--orange)}
     state.current = state.remaining.shift();
     state.answered = false;
     state.usedOptions = false;
+    state.fragmentStart = null;
     state.fragmentSeconds = INITIAL_FRAGMENT_SECONDS;
 
     renderRound();
