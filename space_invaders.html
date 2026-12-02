@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
-<script defer src="goat.js"></script>
 <head>
+  <script defer src="goat.js"></script>
   <meta charset="UTF-8" />
   <meta
     name="viewport"
@@ -471,6 +471,49 @@
       .controls,.footer-area{ display:none; }
       .drag-hint{ bottom:7px; }
     }
+
+    /* Mobile-first overrides: safe areas are applied only once. */
+    .app { height:100vh; height:100dvh; }
+    button { font-family:inherit; font-weight:900; -webkit-touch-callout:none; }
+    .overlay { pointer-events:auto; }
+    .card { max-height:100%; overflow:auto; touch-action:pan-y; }
+    .mini-btn { min-height:44px; }
+    .touch-btn { font-size:30px; }
+    .fire-btn { font-size:20px; }
+    .touch-btn small { display:block; font-size:10px; margin-top:5px; }
+    @media (pointer:coarse) {
+      body::before { animation:none; }
+      body::after,.canvas-wrap::after { display:none; }
+      .topbar,.drag-hint { backdrop-filter:none; -webkit-backdrop-filter:none; }
+      .app { --gap:5px; padding: max(5px,var(--safe-top)) max(8px,var(--safe-right)) max(5px,var(--safe-bottom)) max(8px,var(--safe-left)); }
+      .topbar { grid-template-columns:repeat(4,minmax(0,1fr)) repeat(2,44px); grid-template-areas:'level score lives hi auto pause'; padding:4px; gap:3px; border-radius:12px; }
+      .brand { display:none; }
+      .stat,.mini-btn { min-width:0; padding:4px 1px; font-size:10px; }
+      .stat { display:grid; place-items:center; min-height:38px; }
+      .controls { min-height:0; grid-template-columns:1.55fr 1fr; gap:8px; }
+      .move-pad { gap:8px; }
+      .touch-btn { min-height:78px; height:clamp(78px,12dvh,108px); border-radius:18px; }
+      .footer-area { min-height:0; }
+      .credit { font-size:10px; }
+      .credit br { display:none; }
+      .credit a { margin-left:6px; }
+      .footer-note { display:none; }
+      .canvas-wrap { border-radius:14px; }
+    }
+    @media (orientation:landscape) and (max-height:520px) {
+      .app { grid-template-columns: minmax(0,1fr) 120px; grid-template-rows:auto minmax(0,1fr); }
+      .topbar { grid-column:1/-1; }
+      .canvas-wrap { grid-column:1; grid-row:2; }
+      .controls { display:grid; grid-column:2; grid-row:2; grid-template-columns:1fr; grid-template-rows:1fr 1fr; gap:6px; }
+      .move-pad { gap:5px; }
+      .touch-btn { height:auto; min-height:44px; }
+      .footer-area { display:none; }
+      .card { padding:8px; }
+      .desc { margin:5px 0; font-size:12px; }
+      .title { font-size:22px; }
+      .subtitle { margin:3px; }
+      .btn { padding:9px; min-width:100px; }
+    }
   </style>
 </head>
 
@@ -488,7 +531,7 @@
 
     <div class="canvas-wrap" id="canvasWrap">
       <canvas id="game" aria-label="Juego Space Invaders Vet Edition"></canvas>
-      <div class="drag-hint" id="dragHint">Arrastra para mover · toca FIRE o activa AUTO</div>
+      <div class="drag-hint" id="dragHint">Desliza para mover y disparar</div>
 
       <div class="overlay" id="overlay">
         <div class="card">
@@ -509,10 +552,10 @@
 
     <div class="controls">
       <div class="move-pad">
-        <button class="touch-btn" id="leftBtn" aria-label="Mover izquierda">◀</button>
-        <button class="touch-btn" id="rightBtn" aria-label="Mover derecha">▶</button>
+        <button class="touch-btn" id="leftBtn" aria-label="Mover izquierda">◀<small>IZQUIERDA</small></button>
+        <button class="touch-btn" id="rightBtn" aria-label="Mover derecha">▶<small>DERECHA</small></button>
       </div>
-      <button class="touch-btn fire-btn" id="fireBtn" aria-label="Disparar">FIRE</button>
+      <button class="touch-btn fire-btn" id="fireBtn" aria-label="Disparar">🔥<small>DISPARAR</small></button>
     </div>
 
     <div class="footer-area">
@@ -557,7 +600,8 @@
       let resizeTimer = null;
 
       const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-      const storedAuto = localStorage.getItem('space16_autofire');
+      const storage = { get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}} };
+      const storedAuto = storage.get('space16_autofire');
 
       const LEVEL_WORDS = ['PRESVET', 'TRAGSA', 'GOAT'];
 
@@ -568,7 +612,7 @@
         win:false,
         level:1,
         score:0,
-        hi:Number(localStorage.getItem('space16_hi') || 0),
+        hi:Number(storage.get('space16_hi') || 0),
         lives:3,
         autoFire:storedAuto === null ? isCoarsePointer : storedAuto === '1',
 
@@ -600,6 +644,7 @@
         touchDragActive:false,
         pointerId:null,
         lastPointerX:0,
+        invulnerable:0,
         hintTimer:0
       };
 
@@ -643,6 +688,7 @@
       function showOverlay(html){
         overlay.classList.remove('hidden');
         overlayText.innerHTML = html;
+        startBtn.textContent = state.paused ? "CONTINUAR" : state.gameOver || state.win ? "JUGAR DE NUEVO" : state.level>1 ? "SIGUIENTE NIVEL" : "EMPEZAR";
       }
 
       function hideOverlay(){
@@ -668,7 +714,7 @@
       function makeSpace(){
         state.stars = [];
         const area = (W / DPR) * (H / DPR);
-        const count = clamp(Math.floor(area / 2500), 75, 260);
+        const count = clamp(Math.floor(area / 4000), 45, 130);
 
         for (let i = 0; i < count; i++){
           const z = Math.random();
@@ -744,9 +790,11 @@
         ctx.fillRect(0, 0, W, H);
 
         const t = state.spaceTime;
+        if (!isCoarsePointer) {
         drawNebula(W * (.22 + Math.sin(t * .08) * .03), H * .18, W * .44, 'rgba(105,215,255,.12)');
         drawNebula(W * (.78 + Math.cos(t * .07) * .025), H * .38, W * .34, 'rgba(255,153,0,.08)');
         drawNebula(W * (.45 + Math.sin(t * .06) * .02), H * .78, W * .46, 'rgba(167,139,250,.09)');
+        }
 
         for (const s of state.stars){
           const tw = .52 + Math.sin(t * s.twinkle + s.phase) * .28 + s.z * .24;
@@ -838,11 +886,11 @@
         const cols = bitmap[0].length;
         const marginX = W * .055;
         const formationW = W - marginX * 2;
-        const gap = Math.max(2 * DPR, Math.floor(formationW / (cols * 10.8)));
+        const gap = Math.max(0.7 * DPR, Math.min(2 * DPR, formationW / cols * .15));
         const size = clamp(
           Math.floor((formationW - gap * (cols - 1)) / cols),
-          8 * DPR,
-          18 * DPR
+          1,
+          Math.min(18 * DPR, H * .045)
         );
         const startX = Math.floor((W - (cols * size + (cols - 1) * gap)) / 2);
         const startY = Math.floor(H * .098);
@@ -879,8 +927,8 @@
 
         const rect = canvasWrap.getBoundingClientRect();
         DPR = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-        canvas.width = Math.max(300, Math.floor(rect.width * DPR));
-        canvas.height = Math.max(390, Math.floor(rect.height * DPR));
+        canvas.width = Math.max(1, Math.floor(canvas.clientWidth * DPR));
+        canvas.height = Math.max(1, Math.floor(canvas.clientHeight * DPR));
         W = canvas.width;
         H = canvas.height;
         ctx.imageSmoothingEnabled = false;
@@ -902,8 +950,8 @@
           ...inv,
           x:inv.x * sx,
           y:inv.y * sy,
-          w:clamp(inv.w * sx, 8 * DPR, 18 * DPR),
-          h:clamp(inv.h * sx, 8 * DPR, 18 * DPR)
+          w:inv.w * Math.min(sx,sy),
+          h:inv.h * Math.min(sx,sy)
         }));
 
         state.playerBullets = oldPB.map(b => ({
@@ -955,7 +1003,9 @@
         state.lastEnemyShot = now() + 700;
         state.enemySpeed = 17 + level * 3;
         state.enemyStepEvery = Math.max(.42, .76 - level * .08);
-        state.enemyDrop = Math.floor(H * (.009 + level * .0018));
+        state.enemyDrop = H * (.009 + level * .0018) / DPR;
+        state.invulnerable = 1.3;
+        state.lastFire = 0;
         state.flashTimer = 0;
         state.shake = 0;
         resetPlayer(false);
@@ -964,6 +1014,7 @@
       }
 
       function fullReset(){
+        clearInputs();
         state.score = 0;
         state.lives = 3;
         state.gameOver = false;
@@ -976,8 +1027,8 @@
         updateHUD();
         showOverlay(
           'Nivel 1.<br><br>' +
-          'En iPhone: arrastra dentro del juego para mover la nave.<br>' +
-          'Activa AUTO para disparo continuo o mantén FIRE pulsado.'
+          'Desliza el dedo para mover y disparar sin saltos.<br>' +
+          'También puedes usar ◀ ▶ y DISPARAR a la vez. AUTO mantiene el fuego continuo.'
         );
       }
 
@@ -993,6 +1044,7 @@
 
       function togglePause(){
         if (!state.running || state.gameOver || state.win) return;
+        clearInputs();
         state.paused = !state.paused;
         updateHUD();
         if (state.paused) showOverlay('PAUSA<br><br>Pulsa ▶ o P para continuar.');
@@ -1001,7 +1053,7 @@
 
       function toggleAutoFire(){
         state.autoFire = !state.autoFire;
-        localStorage.setItem('space16_autofire', state.autoFire ? '1' : '0');
+        storage.set('space16_autofire', state.autoFire ? '1' : '0');
         updateHUD();
         haptic(8);
       }
@@ -1009,11 +1061,12 @@
       function saveHi(){
         if (state.score > state.hi){
           state.hi = state.score;
-          localStorage.setItem('space16_hi', String(state.hi));
+          storage.set('space16_hi', String(state.hi));
         }
       }
 
       function nextLevel(){
+        clearInputs();
         saveHi();
         if (state.level < LEVEL_WORDS.length){
           const next = state.level + 1;
@@ -1035,8 +1088,10 @@
       }
 
       function loseLife(){
+        clearInputs();
         state.lives--;
-        state.flashTimer = .36;
+        state.invulnerable = 1.5;
+        state.flashTimer = .25;
         state.shake = .28;
         haptic(40);
 
@@ -1104,7 +1159,7 @@
       }
 
       function spawnExplosion(x, y, color, count = 16){
-        for (let i = 0; i < count; i++){
+        for (let i = 0; i < Math.min(count,isCoarsePointer?7:count) && state.particles.length<180; i++){
           const speed = rand(80, 190) * DPR;
           const angle = rand(0, Math.PI * 2);
           state.particles.push({
@@ -1178,7 +1233,8 @@
         if (state.keys.right) move += 1;
         p.x = clamp(p.x + move * p.speed * dt, 10 * DPR, W - p.w - 10 * DPR);
 
-        if (state.keys.fire || state.autoFire) firePlayerBullet();
+        state.invulnerable = Math.max(0,state.invulnerable-dt);
+        if (state.keys.fire || state.autoFire || state.touchDragActive) firePlayerBullet();
 
         for (let i = state.playerBullets.length - 1; i >= 0; i--){
           const b = state.playerBullets[i];
@@ -1235,6 +1291,7 @@
         for (const inv of alive){
           if (inv.y + inv.h >= state.player.y - 8 * DPR){
             loseLife();
+            if (!state.gameOver) resetLevel(state.level);
             return;
           }
         }
@@ -1254,7 +1311,7 @@
             continue;
           }
 
-          if (rectsOverlap(b, state.player)){
+          if (state.invulnerable <= 0 && rectsOverlap(b, state.player)){
             spawnExplosion(state.player.x + state.player.w / 2, state.player.y + state.player.h / 2, '#ff5578', 20);
             state.enemyBullets.splice(i, 1);
             loseLife();
@@ -1289,8 +1346,8 @@
       }
 
       function drawInvader(inv, alt){
-        const px = Math.max(2, Math.floor(inv.w / 8));
-        const py = px;
+        const px = inv.w / 8;
+        const py = inv.h / 8;
         const shapes = [
           alt
             ? ['00111100','11111111','11011011','11111111','00111100','01011010','10000001','01000010']
@@ -1365,7 +1422,7 @@
           ctx.fillRect(b.x, b.y, b.w, b.h);
         }
 
-        if (state.player) drawPixelShip(state.player.x, state.player.y, state.player.w, state.player.h);
+        if (state.player && (state.invulnerable <= 0 || Math.floor(state.invulnerable*10)%2===0)) drawPixelShip(state.player.x, state.player.y, state.player.w, state.player.h);
 
         for (const p of state.particles){
           ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
@@ -1402,25 +1459,32 @@
         el.classList.toggle('active', active);
       }
 
-      function bindHoldButton(el, keyName){
-        const on = (e) => {
-          e.preventDefault();
-          state.keys[keyName] = true;
-          setBtnActive(el, true);
-          if (keyName === 'fire') firePlayerBullet(true);
-          haptic(6);
-        };
-        const off = (e) => {
-          e.preventDefault();
-          state.keys[keyName] = false;
-          setBtnActive(el, false);
-        };
-
-        el.addEventListener('pointerdown', on, { passive:false });
-        el.addEventListener('pointerup', off, { passive:false });
-        el.addEventListener('pointercancel', off, { passive:false });
-        el.addEventListener('pointerleave', off, { passive:false });
+      const held = new Map();
+      function clearInputs(){
+        held.clear();
+        for(const k of Object.keys(state.keys)) state.keys[k]=false;
+        for(const el of [leftBtn,rightBtn,fireBtn]) setBtnActive(el,false);
+        state.touchDragActive=false; state.pointerId=null;
       }
+      function bindHoldButton(el,keyName){
+        el.addEventListener('pointerdown', e=>{
+          e.preventDefault();
+          if(!state.running || state.paused) return;
+          held.set(e.pointerId,keyName);
+          el.setPointerCapture?.(e.pointerId);
+          state.keys[keyName]=true; setBtnActive(el,true);
+          if(keyName==='fire') firePlayerBullet();
+        });
+        const off=e=>{
+          if(held.get(e.pointerId)!==keyName) return;
+          held.delete(e.pointerId);
+          state.keys[keyName]=[...held.values()].includes(keyName);
+          setBtnActive(el,state.keys[keyName]);
+        };
+        for(const event of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(event,off);
+      }
+      window.addEventListener('blur',()=>{clearInputs(); if(state.running&&!state.paused) togglePause();});
+      window.addEventListener('contextmenu',e=>{if(e.target.closest('.controls,.canvas-wrap')) e.preventDefault();});
 
       bindHoldButton(leftBtn, 'left');
       bindHoldButton(rightBtn, 'right');
@@ -1428,7 +1492,7 @@
 
       function clientToCanvasX(clientX){
         const rect = canvas.getBoundingClientRect();
-        return (clientX - rect.left) * DPR;
+        return (clientX - rect.left) * W / Math.max(1,rect.width);
       }
 
       function movePlayerToClientX(clientX){
@@ -1439,7 +1503,7 @@
       }
 
       function beginCanvasDrag(e){
-        if (!e.isPrimary) return;
+        if (state.pointerId !== null || !state.running || state.paused || state.gameOver || state.win) return;
         e.preventDefault();
         state.touchDragActive = true;
         state.pointerId = e.pointerId;
@@ -1448,8 +1512,8 @@
         if (!state.running && !state.gameOver && !state.win) startGame();
         if (state.gameOver || state.win) return;
 
-        movePlayerToClientX(e.clientX);
-        firePlayerBullet(true);
+        state.lastPointerX = clientToCanvasX(e.clientX);
+        firePlayerBullet();
         dragHint.classList.add('hidden-soft');
       }
 
@@ -1458,7 +1522,9 @@
         if (state.pointerId !== null && e.pointerId !== state.pointerId) return;
         e.preventDefault();
         if (!state.running || state.paused) return;
-        movePlayerToClientX(e.clientX);
+        const x=clientToCanvasX(e.clientX);
+        state.player.x=clamp(state.player.x+(x-state.lastPointerX)*1.25,10*DPR,W-state.player.w-10*DPR);
+        state.lastPointerX=x;
       }
 
       function endCanvasDrag(e){
@@ -1471,6 +1537,7 @@
       canvas.addEventListener('pointermove', moveCanvasDrag, { passive:false });
       canvas.addEventListener('pointerup', endCanvasDrag, { passive:true });
       canvas.addEventListener('pointercancel', endCanvasDrag, { passive:true });
+      canvas.addEventListener('lostpointercapture', endCanvasDrag);
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowLeft') state.keys.left = true;
@@ -1501,6 +1568,7 @@
       });
 
       startBtn.addEventListener('click', () => {
+        if (state.paused){togglePause();return;}
         if (state.gameOver || state.win) fullReset();
         startGame();
         haptic(10);
@@ -1519,6 +1587,7 @@
       autoBtn.addEventListener('click', toggleAutoFire);
 
       document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearInputs();
         if (document.hidden && state.running && !state.paused && !state.gameOver && !state.win){
           state.paused = true;
           updateHUD();
@@ -1529,6 +1598,7 @@
       function onResize(){
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
+          clearInputs();
           resizeCanvas();
           render();
         }, 70);
