@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang='es'>
-<script defer src="goat.js"></script>
 <head>
+<script defer src="https://airsoto.github.io/vet/goat.js"></script>
 <meta charset='UTF-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1.0'>
 <title>Generador de Códigos QR</title>
@@ -32,7 +32,7 @@ input[type=text]{
  border-radius:8px;
  border:2px solid #333;
  background:#1e1e1e;
- color:#0000FF;
+ color:var(--foreground);
 }
 .controls{
  display:flex;
@@ -60,15 +60,19 @@ button:hover{opacity:.8;}
 #qrcode{
  margin-top:1.5rem;
 }
+#logoFile{max-width:100%;color:var(--foreground);}
+#qrcode{max-width:100%;line-height:0;}
+#qrcode canvas{display:block;max-width:100%;height:auto;}
+#logoStatus{font-size:.85rem;max-width:320px;text-align:center;}
 </style>
 </head>
 <body>
 <h1>Generador de CÓDIGOS QR</h1>
   <h2>Desarrollado por: Angel Soto</h2>
-
+<br>
 <label for='text'>Texto o URL</label>
 <input id='text' type='text' placeholder='https://ejemplo.com'>
-
+<br>
 <div class='controls'>
  <div>
   <label for='fgColor'>Color código</label>
@@ -83,14 +87,22 @@ button:hover{opacity:.8;}
   <input id='borderColor' type='color' value='#ffffff'>
  </div>
 </div>
-
+<br>
 <div class='controls'>
  <button id='generate'>Generar QR</button>
  <button id='invert'>Invertir colores</button>
 </div>
-
+<br>
+<div class="controls">
+  <div>
+    <label for="logoFile">Imagen central (opcional)</label>
+    <input id="logoFile" type="file" accept="image/*">
+    <button id="removeLogo" type="button" hidden>Quitar imagen</button>
+    <p id="logoStatus" role="status">Sin imagen seleccionada.</p>
+  </div>
+</div>
 <div id='qrcode'></div>
-
+<br>
 <script>
 const textInput=document.getElementById('text');
 const fgColor=document.getElementById('fgColor');
@@ -99,6 +111,41 @@ const borderColor=document.getElementById('borderColor');
 const generateBtn=document.getElementById('generate');
 const invertBtn=document.getElementById('invert');
 const qrDiv=document.getElementById('qrcode');
+const logoFile=document.getElementById('logoFile');
+const logoStatus=document.getElementById('logoStatus');
+const removeLogo=document.getElementById('removeLogo');
+let logo=null;
+let loadVersion=0;
+logoFile.addEventListener('change',()=>{
+ const file=logoFile.files[0];
+ if(!file)return;
+ const version=++loadVersion;
+ logoStatus.textContent='Cargando imagen…';
+ const url=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{
+  URL.revokeObjectURL(url);
+  if(version!==loadVersion)return;
+  logo=img;
+  removeLogo.hidden=false;
+  logoStatus.textContent='Imagen seleccionada (tamaño ampliado). Comprueba el QR con la cámara: el tamaño puede afectar a la lectura.';
+  if(textInput.value.trim())generateQR();
+ };
+ img.onerror=()=>{
+  URL.revokeObjectURL(url);
+  if(version!==loadVersion)return;
+  logoStatus.textContent='No se pudo abrir la imagen.';
+ };
+ img.src=url;
+});
+removeLogo.addEventListener('click',()=>{
+ ++loadVersion;
+ logo=null;
+ logoFile.value='';
+ removeLogo.hidden=true;
+ logoStatus.textContent='Sin imagen seleccionada.';
+ if(textInput.value.trim())generateQR();
+});
 
 function generateQR(){
  const value=textInput.value.trim();
@@ -107,15 +154,51 @@ function generateQR(){
   return;
  }
  qrDiv.innerHTML='';
- new QRCode(qrDiv,{
-  text:value,
-  width:256,
-  height:256,
-  colorDark:fgColor.value,
-  colorLight:bgColor.value,
-  correctLevel:QRCode.CorrectLevel.M
+ try {
+ const temp=document.createElement('div');
+ const qr=new QRCode(temp,{
+  text:value,width:256,height:256,
+  colorDark:fgColor.value,colorLight:bgColor.value,
+  correctLevel:logo?QRCode.CorrectLevel.H:QRCode.CorrectLevel.M
  });
+ // Draw exact, integer-sized modules and a four-module quiet zone.
+ const model=qr._oQRCode;
+ const n=model.getModuleCount();
+ const unit=Math.max(4,Math.floor(768/(n+8)));
+ const canvas=document.createElement('canvas');
+ canvas.width=canvas.height=(n+8)*unit;
+ canvas.style.width='256px';
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle=bgColor.value;
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle=fgColor.value;
+ for(let r=0;r<n;r++)for(let c=0;c<n;c++){
+  if(model.isDark(r,c))ctx.fillRect((c+4)*unit,(r+4)*unit,unit,unit);
+ }
+ if(logo){
+  // Limit the complete overlay to about 34% of symbol width.
+  let count=Math.max(3,Math.floor(n*0.34));
+  if(count%2===0)count--;
+  const side=count*unit;
+  const start=(4+(n-count)/2)*unit;
+  const pad=unit/2;
+  ctx.fillStyle=bgColor.value;
+  ctx.fillRect(start,start,side,side);
+  const scale=Math.min((side-2*pad)/logo.naturalWidth,(side-2*pad)/logo.naturalHeight);
+  const w=logo.naturalWidth*scale,h=logo.naturalHeight*scale;
+  ctx.drawImage(logo,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+ }
+ // A PNG image preserves the logo when saved from the browser.
+ const result=new Image();
+ result.alt='Código QR generado';
+ result.style.cssText='display:block;width:256px;max-width:100%;height:auto';
+ result.src=canvas.toDataURL('image/png');
+ qrDiv.appendChild(result);
  qrDiv.style.border='8px solid '+borderColor.value;
+ }catch(error){
+  alert('No se pudo generar el QR. Prueba con un texto más corto.');
+  console.error(error);
+ }
 }
 function invertColors(){
  const temp=fgColor.value;
@@ -126,22 +209,21 @@ function invertColors(){
 generateBtn.addEventListener('click',generateQR);
 invertBtn.addEventListener('click',invertColors);
 </script>
-</body>
-</html>
 
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-
+<br>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<p>\ </p>
+<br>
     <!-- FOOTER -->
-
-
+<br>
+<br>
 <!--  correctLevel:QRCode.CorrectLevel.L M Q H
 | Nivel de corrección | Capacidad máxima aprox.     |
 | ------------------- | --------------------------- |
@@ -150,23 +232,23 @@ invertBtn.addEventListener('click',invertColors);
 | Q (alta)            | ~2,731 caracteres           |
 | H (muy alta)        | ~1,852 caracteres           ✅
 -->
-
-
-
+<br>
+<br>
+<br>
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
-
+<br>
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
 <!-- Contenedor del footer -->
-
+<br>
 <div id="footer"></div>
-
+<br>
 <script>
   // Cargar footer.html y colocarlo en #footer
   fetch("footer.html")
@@ -179,3 +261,6 @@ invertBtn.addEventListener('click',invertColors);
     })
     .catch(error => console.error("Error cargando el footer:", error));
 </script>
+
+</body>
+</html>
