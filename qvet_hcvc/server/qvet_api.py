@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""API privada de QVet_HCVC. Se publica únicamente detrás de Nginx con HTTPS.
+"""API privada de QVet_HCVC. Se publica únicamente detrás de Caddy con HTTPS.
 
 Variables obligatorias: QVET_DB, QVET_PASSWORD_HASH.
 Para crear el hash: python3 qvet_api.py hash-password
@@ -20,9 +20,10 @@ import time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from importar_json import metadata
+from busqueda_clinica import index_patient, index_ready, search
 
 DB_PATH = Path(os.environ.get("QVET_DB", ""))
 PASSWORD_HASH = os.environ.get("QVET_PASSWORD_HASH", "")
@@ -177,6 +178,18 @@ class Handler(BaseHTTPRequestHandler):
             with database() as db:
                 patients = [json.loads(row[0]) for row in db.execute("SELECT datos FROM indice")]
             return self.send_json(200, {"pacientes": patients})
+        if path == "/api/buscar":
+            query = parse_qs(urlsplit(self.path).query).get("q", [""])[0].strip()
+            if len(query) > 120:
+                return self.send_json(400, {"error": "Búsqueda demasiado larga"})
+            with database() as db:
+                if not index_ready(db):
+                    return self.send_json(503, {"error": "El índice clínico todavía no está preparado"})
+                try:
+                    result = search(db, query)
+                except ValueError as exc:
+                    return self.send_json(400, {"error": str(exc)})
+            return self.send_json(200, result)
         if path.startswith("/api/paciente/"):
             nhc = unquote(path[len("/api/paciente/"):])
             with database() as db:
@@ -204,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(404, {"error": "Historia no encontrada"})
             db.execute("UPDATE pacientes SET datos=? WHERE nhc=?", (json.dumps(patient, ensure_ascii=False, separators=(",", ":")), nhc))
             db.execute("UPDATE indice SET datos=? WHERE nhc=?", (json.dumps(metadata(patient), ensure_ascii=False, separators=(",", ":")), nhc))
+            if index_ready(db):
+                index_patient(db, patient)
         return self.send_json(200, {"ok": True})
 
 

@@ -2,6 +2,8 @@
 
 **Instalación actual en vetbotai.com:** este VPS ya utiliza Caddy. Sigue `deploy/CADDY.md` y no la sección antigua de Nginx/Certbot que aparece más abajo. La dirección prevista es `https://vetbotai.com/qvet_hcvc/`.
 
+**Actualización de búsqueda clínica:** sigue `deploy/ACTUALIZAR_BUSQUEDA.md`. La API necesita un índice de texto en la base activa; no basta con copiar `app.js`. La nueva búsqueda se hace únicamente en Diagnóstico, Anamnesis y Tratamiento, muestra un fragmento resaltado y conserva las ediciones existentes del servidor.
+
 Visor privado de historias clínicas veterinarias. El código puede ser público, pero **la base clínica y el hash de la contraseña permanecen únicamente en Contabo**. La página se sirve desde Contabo en `https://13.140.171.254/qvet_hcvc/`; la dirección `https://airsoto.github.io/vet/qvet_hcvc/` sería GitHub Pages, no esta instalación privada.
 
 ## Qué subir
